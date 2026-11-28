@@ -5,7 +5,7 @@
 'use strict';
 
 /* ======================= CONFIG ======================= */
-const API_BASE = 'https://ai-study-planner-api-6agl.onrender.com';
+const API_BASE = 'https://ai-study-planner2-lac.vercel.app';
 const HOUR_PX = 56;          // must match --hour in style.css
 const DAY_START = 360;       // 6:00 AM in minutes
 const DAY_END = 1380;        // 11:00 PM in minutes
