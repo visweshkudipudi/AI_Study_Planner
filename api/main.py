@@ -35,6 +35,8 @@ from pymongo import MongoClient
 DB_NAME = os.environ.get("MONGO_DB", "ai_study_planner")
 COLLECTION = "learnpulse_os_accounts"
 MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+DEFAULT_VISION = "meta-llama/llama-4-scout-17b-16e-instruct"
+MAX_SCANS = 10
 
 DAY_MIN_START = 6 * 60      # 6:00 AM
 DAY_MAX_END = 23 * 60       # 11:00 PM
@@ -49,6 +51,7 @@ DEFAULT_SETTINGS = {
     "weekly_goal_hours": 10,
     "defense_mode": "proactive",   # proactive | reactive
     "default_session": 50,
+    "vision_model": DEFAULT_VISION,
 }
 
 BLOCK_TYPES = {"focus", "task", "habit", "fixed"}
@@ -173,6 +176,7 @@ def doc_defaults() -> Dict[str, Any]:
         "focus_sessions": [],
         "chat": [],
         "weak_topics": [],
+        "scans": [],
     }
 
 
@@ -265,6 +269,11 @@ def clean_settings(inp: Dict[str, Any], base: Dict[str, Any]) -> Dict[str, Any]:
         s["defense_mode"] = inp["defense_mode"]
     if inp.get("default_session") is not None:
         s["default_session"] = clamp(inp["default_session"], 15, 120, 50)
+    if inp.get("vision_model") is not None:
+        vm = str(inp["vision_model"]).strip()[:100]
+        if vm and not re.fullmatch(r"[A-Za-z0-9_.:/\-]+", vm):
+            bad("Vision model name has invalid characters")
+        s["vision_model"] = vm or DEFAULT_VISION
     if parse_hm(s["study_end"]) - parse_hm(s["study_start"]) < 60:
         bad("Study end must be at least 1 hour after study start")
     return s
@@ -544,23 +553,24 @@ def week_minutes(doc, today_d: date) -> int:
 # --------------------------------------------------------------------------
 # AI helpers (Groq)
 # --------------------------------------------------------------------------
-def get_groq():
+def get_groq(timeout: float = 50.0):
     key = os.environ.get("GROQ_API_KEY")
     if not key:
         bad("AI is not configured (GROQ_API_KEY missing)", 503)
     from groq import Groq
-    return Groq(api_key=key, timeout=50.0, max_retries=1)
+    return Groq(api_key=key, timeout=timeout, max_retries=1)
 
 
-def llm(messages, json_mode=False, temperature=0.4, max_tokens=4096) -> str:
-    client = get_groq()
+def llm(messages, json_mode=False, temperature=0.4, max_tokens=4096, models=None, vision=False) -> str:
+    client = get_groq(85.0 if vision else 50.0)
     last = None
-    for model in MODELS:
-        variants = [
-            {"extra_body": {"reasoning_effort": "low"}, "json": json_mode},
-            {"json": json_mode},
-            {"json": False},
-        ]
+    for model in (models or MODELS):
+        variants = []
+        if model.startswith("openai/gpt-oss"):
+            variants.append({"extra_body": {"reasoning_effort": "low"}, "json": json_mode})
+        variants.append({"json": json_mode})
+        if json_mode:
+            variants.append({"json": False})
         seen = []
         for v in variants:
             key = json.dumps(v, sort_keys=True)
@@ -582,6 +592,9 @@ def llm(messages, json_mode=False, temperature=0.4, max_tokens=4096) -> str:
                     return txt
             except Exception as e:  # noqa: BLE001
                 last = e
+    if vision:
+        bad("The vision model could not read this image (" + str(last)[:140] +
+            "). Check the vision model name in Settings, or try a clearer, smaller photo.", 502)
     bad("AI is unavailable right now: " + str(last)[:160], 502)
 
 
@@ -698,6 +711,7 @@ class SettingsIn(BaseModel):
     weekly_goal_hours: Optional[float] = None
     defense_mode: Optional[str] = None
     default_session: Optional[int] = None
+    vision_model: Optional[str] = None
 
 
 class FocusIn(BaseModel):
@@ -1514,3 +1528,75 @@ def chat(body: ChatIn, doc=Depends(auth_user)):
     doc["chat"] = doc["chat"][-60:]
     save(doc, "chat")
     return {"reply": reply, "messages": doc["chat"][-60:]}
+
+
+# --------------------------------------------------------------------------
+# AI Question Scanner
+# --------------------------------------------------------------------------
+SCAN_MODES = {
+    "steps": "Solve it step by step, explaining each step briefly.",
+    "short": "Give a concise exam-style answer: what to write in an exam, with only the essential working.",
+    "concept": "First explain the key concept(s) involved in a few lines, then solve it step by step.",
+}
+
+
+class ScanIn(BaseModel):
+    image: str
+    thumb: str = ""
+    mode: str = "steps"
+    subject: str = ""
+    note: str = ""
+
+
+def scan_item(x: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: x.get(k) for k in ("id", "ts", "subject", "mode", "title", "thumb", "result")}
+
+
+@app.post("/api/ai/scan")
+def ai_scan(body: ScanIn, doc=Depends(auth_user)):
+    if not body.image.startswith("data:image/") or "," not in body.image:
+        bad("Please send a photo or image file")
+    if len(body.image) > 4_000_000:
+        bad("Image is too large. Try a smaller photo.")
+    mode = body.mode if body.mode in SCAN_MODES else "steps"
+    subject = body.subject.strip()[:60]
+    note = body.note.strip()[:200]
+    thumb = body.thumb if (body.thumb.startswith("data:image/") and len(body.thumb) <= 30000) else ""
+    model = (doc["settings"].get("vision_model") or DEFAULT_VISION).strip() or DEFAULT_VISION
+    prompt = SCAN_MODES[mode]
+    if subject:
+        prompt += "\nSubject: " + subject
+    if note:
+        prompt += "\nStudent note: " + note
+    system = (
+        "You are an expert tutor. The image contains a student's question. Reply in Markdown "
+        "with exactly these sections: \"## Question Detected\" (transcribe the question), "
+        "\"## Solution\", \"## Final Answer\". If the image is unreadable or has no question, "
+        "say so under Question Detected and ask for a clearer photo. Use plain-text math such "
+        "as x^2 and sqrt(x), no LaTeX."
+    )
+    txt = llm(
+        [{"role": "system", "content": system},
+         {"role": "user", "content": [{"type": "text", "text": prompt},
+                                      {"type": "image_url", "image_url": {"url": body.image}}]}],
+        temperature=0.3, max_tokens=3000, models=[model], vision=True,
+    )
+    m = re.search(r"##\s*Question Detected\s*\n+(.*?)(?:\n##|$)", txt, re.S | re.I)
+    title = re.sub(r"[#*`>\n]+", " ", (m.group(1) if m else txt)).strip()[:90] or "Scanned question"
+    item = {"id": uuid.uuid4().hex[:8], "ts": now_iso(), "subject": subject, "mode": mode,
+            "title": title, "thumb": thumb, "result": txt[:8000]}
+    doc["scans"] = ([item] + doc["scans"])[:MAX_SCANS]
+    save(doc, "scans")
+    return {"result": txt, "scan": scan_item(item), "scans": [scan_item(x) for x in doc["scans"]]}
+
+
+@app.get("/api/scans")
+def list_scans(doc=Depends(auth_user)):
+    return {"scans": [scan_item(x) for x in doc["scans"]]}
+
+
+@app.delete("/api/scans")
+def clear_scans(doc=Depends(auth_user)):
+    doc["scans"] = []
+    save(doc, "scans")
+    return {"ok": True, "scans": []}
