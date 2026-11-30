@@ -7,11 +7,16 @@
 <title>LearnPulse OS</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Merriweather:wght@400;700&family=Nunito:wght@400;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 <script>
-try { var t = localStorage.getItem('lp_theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+try {
+  var t = localStorage.getItem('lp_theme');
+  if (t === 'dark' || t === 'light' || t === 'bw') document.documentElement.setAttribute('data-theme', t);
+  var f = localStorage.getItem('lp_font');
+  if (f && /^[a-z]+$/.test(f)) document.documentElement.setAttribute('data-font', f);
+} catch (e) {}
 </script>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=9">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -54,12 +59,13 @@ try { var t = localStorage.getItem('lp_theme'); if (t === 'dark' || t === 'light
 
   <nav id="nav" class="nav" aria-label="Main">
     <div class="nav-brand"><span class="brand-logo">⚡</span></div>
-    <button class="nav-btn active" data-view="calendar"><span class="ico">📅</span><span class="lbl">Calendar</span></button>
-    <button class="nav-btn" data-view="habits"><span class="ico">🔁</span><span class="lbl">Habits</span></button>
-    <button class="nav-btn" data-view="focus"><span class="ico">🎯</span><span class="lbl">Focus</span></button>
-    <button class="nav-btn" data-view="analytics"><span class="ico">📊</span><span class="lbl">Stats</span></button>
-    <button class="nav-btn" data-view="pulsebot"><span class="ico">🤖</span><span class="lbl">PulseBot</span></button>
-    <button class="nav-btn" data-view="settings"><span class="ico">⚙️</span><span class="lbl">Settings</span></button>
+    <button class="nav-btn active" data-view="calendar" type="button"><span class="ico">📅</span><span class="lbl">Plan</span></button>
+    <button class="nav-btn" data-view="habits" type="button"><span class="ico">🔁</span><span class="lbl">Habits</span></button>
+    <button class="nav-btn" data-view="focus" type="button"><span class="ico">🎯</span><span class="lbl">Focus</span></button>
+    <button class="nav-btn" data-view="analytics" type="button"><span class="ico">📊</span><span class="lbl">Stats</span></button>
+    <button class="nav-btn" data-view="scan" type="button"><span class="ico">📷</span><span class="lbl">Scan AI</span></button>
+    <button class="nav-btn" data-view="pulsebot" type="button"><span class="ico">🤖</span><span class="lbl">Bot</span></button>
+    <button class="nav-btn" data-view="settings" type="button"><span class="ico">⚙️</span><span class="lbl">Settings</span></button>
   </nav>
 
   <div class="content">
@@ -197,6 +203,57 @@ try { var t = localStorage.getItem('lp_theme'); if (t === 'dark' || t === 'light
         </div>
       </section>
 
+      <!-- ========== SCAN AI ========== -->
+      <section id="view-scan" class="view">
+        <div class="view-head">
+          <div><h2>📷 AI Question Scanner</h2><p class="muted">Snap or upload a question. AI reads it and writes a clear solution. Reads the photo with a vision AI model.</p></div>
+        </div>
+        <div class="scan-grid">
+          <div class="form-card scan-card">
+            <input id="scanCamInput" type="file" accept="image/*" capture="environment" hidden>
+            <input id="scanGalInput" type="file" accept="image/*" hidden>
+            <div class="scan-btns">
+              <button id="scanCamBtn" class="btn primary" type="button">📷 Take photo</button>
+              <button id="scanGalBtn" class="btn" type="button">🖼️ Upload image</button>
+            </div>
+            <div id="scanPreviewWrap" class="scan-preview" hidden>
+              <img id="scanPreview" alt="Question preview">
+              <button id="scanClearImg" class="btn ghost sm" type="button">✕ Remove image</button>
+            </div>
+            <div class="field">
+              <span>Answer style</span>
+              <div class="chips left" id="scanModeChips">
+                <button type="button" class="chip active" data-mode="steps">Step-by-step</button>
+                <button type="button" class="chip" data-mode="short">Short exam answer</button>
+                <button type="button" class="chip" data-mode="concept">Concept + steps</button>
+              </div>
+            </div>
+            <label class="field"><span>Subject (optional)</span><input id="scanSubject" type="text" maxlength="60" placeholder="e.g. Physics"></label>
+            <label class="field"><span>Extra note (optional)</span><input id="scanNote" type="text" maxlength="200" placeholder="e.g. Only solve part (b)"></label>
+            <button id="scanBtn" class="btn primary block" type="button">🔍 Solve with AI</button>
+          </div>
+          <div class="scan-side">
+            <div id="scanResultCard" class="form-card scan-result" hidden>
+              <div class="scan-result-head">
+                <h3>Solution</h3>
+                <div class="scan-result-actions">
+                  <button id="scanCopy" class="btn sm" type="button">📋 Copy</button>
+                  <button id="scanAsk" class="btn sm" type="button">🤖 Ask PulseBot</button>
+                </div>
+              </div>
+              <div id="scanResult" class="md"></div>
+            </div>
+            <div class="form-card">
+              <div class="scan-result-head">
+                <h3>Recent scans</h3>
+                <button id="scanClearHistory" class="btn ghost sm" type="button">Clear history</button>
+              </div>
+              <div id="scanHistory" class="scan-history"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- ========== PULSEBOT ========== -->
       <section id="view-pulsebot" class="view">
         <div class="view-head">
@@ -220,8 +277,31 @@ try { var t = localStorage.getItem('lp_theme'); if (t === 'dark' || t === 'light
 
       <!-- ========== SETTINGS ========== -->
       <section id="view-settings" class="view">
-        <div class="view-head"><div><h2>Scheduling &amp; defense</h2><p class="muted">Controls how LearnPulse places and protects your study time.</p></div></div>
+        <div class="view-head"><div><h2>Settings</h2><p class="muted">Appearance, scheduling, time defense and Scan AI.</p></div></div>
+        <div class="form-card">
+          <h3 class="card-h">Appearance</h3>
+          <p class="muted small mb">Pick a theme and a font style. Saved on this device.</p>
+          <div class="field"><span>Theme</span>
+            <div id="themeOpts" class="opt-grid">
+              <button type="button" class="opt-card" data-theme="light"><span class="opt-sw sw-light"></span><b>Light</b></button>
+              <button type="button" class="opt-card" data-theme="dark"><span class="opt-sw sw-dark"></span><b>Dark</b></button>
+              <button type="button" class="opt-card" data-theme="bw"><span class="opt-sw sw-bw"></span><b>Black &amp; White</b></button>
+            </div>
+          </div>
+          <div class="field"><span>Font style</span>
+            <div id="fontOpts" class="opt-grid">
+              <button type="button" class="opt-card f-inter" data-font="inter"><span class="opt-aa">Aa</span><b>Inter</b><i>Clean &amp; modern</i></button>
+              <button type="button" class="opt-card f-poppins" data-font="poppins"><span class="opt-aa">Aa</span><b>Poppins</b><i>Round &amp; friendly</i></button>
+              <button type="button" class="opt-card f-nunito" data-font="nunito"><span class="opt-aa">Aa</span><b>Nunito</b><i>Soft &amp; easy</i></button>
+              <button type="button" class="opt-card f-merriweather" data-font="merriweather"><span class="opt-aa">Aa</span><b>Merriweather</b><i>Classic serif</i></button>
+              <button type="button" class="opt-card f-grotesk" data-font="grotesk"><span class="opt-aa">Aa</span><b>Space Grotesk</b><i>Techy</i></button>
+              <button type="button" class="opt-card f-mono" data-font="mono"><span class="opt-aa">Aa</span><b>JetBrains Mono</b><i>Code style</i></button>
+            </div>
+          </div>
+        </div>
+
         <form id="settingsForm" class="form-card" novalidate>
+          <h3 class="card-h">Scheduling &amp; defense</h3>
           <div class="grid2">
             <label class="field"><span>Study day starts</span><input id="setStart" type="time" step="900"></label>
             <label class="field"><span>Study day ends</span><input id="setEnd" type="time" step="900"></label>
@@ -237,6 +317,7 @@ try { var t = localStorage.getItem('lp_theme'); if (t === 'dark' || t === 'light
               <option value="reactive">Reactive: tasks stay 🔓 Free until you defend them</option>
             </select>
           </label>
+          <label class="field"><span>Vision model (for Scan AI)</span><input id="setVision" type="text" autocapitalize="none" spellcheck="false" placeholder="meta-llama/llama-4-scout-17b-16e-instruct"></label>
           <button id="saveSettingsBtn" class="btn primary" type="submit">Save settings</button>
         </form>
       </section>
@@ -418,6 +499,6 @@ try { var t = localStorage.getItem('lp_theme'); if (t === 'dark' || t === 'light
 <!-- ============ PRINT VIEW ============ -->
 <div id="printArea" class="print-area" aria-hidden="true"></div>
 
-<script src="app.js?v=6"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
