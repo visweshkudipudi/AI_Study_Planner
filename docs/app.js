@@ -1,11 +1,11 @@
 /* LearnPulse OS - app.js (v9: scanner, themes, fonts)
    Viswesh & Team, Dept of CSE
-   Vanilla JS. Talks to the FastAPI backend on Render. */
+   Vanilla JS. Talks to the FastAPI backend on Vercel. */
 (function () {
 'use strict';
 
 /* ======================= CONFIG ======================= */
-const API_BASE = 'https://ai-study-planner2-lac.vercel';
+const API_BASE = 'https://ai-study-planner2-lac.vercel.app';
 const HOUR_PX = 56;          // must match --hour in style.css
 const DAY_START = 360;       // 6:00 AM in minutes
 const DAY_END = 1380;        // 11:00 PM in minutes
@@ -99,7 +99,7 @@ async function api(path, opts) {
   } catch (e) {
     clearTimeout(timer);
     throw new Error(e && e.name === 'AbortError'
-      ? 'The server took too long to respond. It may be waking up, so please try again.'
+      ? 'The server took too long to respond. Please try again.'
       : 'Cannot reach the server. Check your internet connection.');
   }
   clearTimeout(timer);
@@ -319,7 +319,7 @@ async function init() {
     S.user = u; S.token = t;
     showScreen('splash');
     $('splashText').textContent = 'Signing you in…';
-    const slow = setTimeout(() => { $('splashText').textContent = 'Waking up the server… this can take up to a minute on the free plan.'; }, 5000);
+    const slow = setTimeout(() => { $('splashText').textContent = 'Connecting to LearnPulse OS…'; }, 4000);
     try {
       await bootApp();
     } catch (e) {
@@ -1314,289 +1314,4 @@ function wire() {
       await bootApp();
       if (r.new_account) toast('Welcome to LearnPulse OS! Create your first plan with ✨ AI Plan.', 'ok');
     } catch (err) {
-      if (!err.silent) { S.user = null; S.token = null; showErr($('loginError'), err.message); }
-    } finally { btn.classList.remove('loading'); }
-  });
-  $('loginPin').addEventListener('input', () => { $('loginPin').value = $('loginPin').value.replace(/\D/g, '').slice(0, 4); });
-  $('splashSwitch').addEventListener('click', () => resetToLogin());
-  $('logoutBtn').addEventListener('click', logout);
-  $('themeBtn').addEventListener('click', () => {
-    const cur = document.documentElement.getAttribute('data-theme') || 'light';
-    const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
-    applyTheme(next);
-    toast('Theme: ' + THEME_NAME[next]);
-  });
-  $('themeOpts').addEventListener('click', (e) => { const c = e.target.closest('.opt-card'); if (c) applyTheme(c.dataset.theme); });
-  $('fontOpts').addEventListener('click', (e) => { const c = e.target.closest('.opt-card'); if (c) applyFont(c.dataset.font); });
-
-  /* ----- nav ----- */
-  $('nav').addEventListener('click', (e) => {
-    const b = e.target.closest('.nav-btn');
-    if (b) setView(b.dataset.view);
-  });
-
-  /* ----- modals ----- */
-  document.addEventListener('click', (e) => {
-    const c = e.target.closest('[data-close]');
-    if (c) { const m = c.closest('.modal'); if (m) closeModal(m.id); }
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      const open = document.querySelectorAll('.modal:not([hidden])');
-      if (open.length) closeModal(open[open.length - 1].id);
-    }
-  });
-  $('confirmOk').addEventListener('click', () => {
-    const r = confirmResolve; confirmResolve = null;
-    closeModal('confirmModal');
-    if (r) r(true);
-  });
-
-  /* ----- calendar toolbar ----- */
-  $('calPrev').addEventListener('click', () => shiftCalendar(-1));
-  $('calNext').addEventListener('click', () => shiftCalendar(1));
-  $('calToday').addEventListener('click', () => { S.anchor = new Date(); renderCalendar(); scrollToNow(); });
-  $('viewSeg').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-days]');
-    if (!b) return;
-    S.days = +b.dataset.days;
-    renderCalendar(); scrollToNow();
-  });
-  $('planSelect').addEventListener('change', (e) => guard(() => switchPlan(e.target.value)));
-  $('newPlanBtn').addEventListener('click', openPlanModal);
-  $('emptyCreateBtn').addEventListener('click', openPlanModal);
-  $('addBlockBtn').addEventListener('click', openAddBlock);
-  $('rebalanceBtn').addEventListener('click', () => guard(startRebalance, $('rebalanceBtn')));
-  $('exportIcsBtn').addEventListener('click', exportIcs);
-  $('printBtn').addEventListener('click', printSchedule);
-  $('deletePlanBtn').addEventListener('click', () => guard(deletePlan));
-  $('applyPreviewBtn').addEventListener('click', () => guard(applyPreview, $('applyPreviewBtn')));
-  $('discardPreviewBtn').addEventListener('click', () => { clearPreview(); toast('Preview discarded'); });
-  $('calGrid').addEventListener('click', (e) => {
-    const b = e.target.closest('.blk');
-    if (!b || !b.dataset.id) return;
-    openInspector(b.dataset.id);
-  });
-
-  /* ----- inspector ----- */
-  $('inspDone').addEventListener('click', () => guard(async () => {
-    const b = curBlock(); if (!b || !S.plan) return;
-    const p = await api('/api/plans/' + S.plan.id + '/blocks/' + b.id + '/done', { method: 'POST', body: { done: !b.done, today: todayStr() } });
-    setPlanPayload(p);
-    setStreak(p.streak);
-    S.weeklyMinutes = p.weekly_minutes;
-    const nb = curBlock(); if (nb) fillInspector(nb);
-    renderCalendar();
-    toast(nb && nb.done ? 'Nice work! Logged ' + nb.duration + ' min 🔥' : 'Marked as not done', 'ok');
-  }, $('inspDone')));
-  $('inspLock').addEventListener('click', () => guard(async () => {
-    const b = curBlock(); if (!b) return;
-    await patchBlock({ locked: !b.locked }, b.locked ? 'Unlocked. AI may reschedule it.' : 'Locked. AI will not move it.');
-  }, $('inspLock')));
-  $('inspDefense').addEventListener('click', () => guard(async () => {
-    const b = curBlock(); if (!b) return;
-    await patchBlock({ defense: b.defense === 'busy' ? 'free' : 'busy' }, b.defense === 'busy' ? 'Time is now Free' : 'Time defended 🛡️');
-  }, $('inspDefense')));
-  $('inspForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    guard(async () => {
-      const title = $('inspTitle').value.trim();
-      if (!title) { toast('Title cannot be empty', 'error'); return; }
-      const dur = parseInt($('inspDuration').value, 10);
-      if (!(dur >= 5 && dur <= 480)) { toast('Duration must be 5–480 minutes', 'error'); return; }
-      if (!$('inspStart').value || !$('inspDate').value) { toast('Pick a date and start time', 'error'); return; }
-      await patchBlock({
-        title, subject: $('inspSubject').value.trim(), topic: $('inspTopic').value.trim(),
-        date: $('inspDate').value, start: $('inspStart').value, duration: dur, priority: $('inspPriority').value,
-      }, 'Saved');
-      closeModal('inspectorModal');
-    }, $('inspSave'));
-  });
-  $('inspDelete').addEventListener('click', () => guard(async () => {
-    const b = curBlock(); if (!b || !S.plan) return;
-    const ok = await confirmBox('Delete block?', '“' + b.title + '” will be removed from your calendar.', 'Delete');
-    if (!ok) return;
-    const p = await api('/api/plans/' + S.plan.id + '/blocks/' + b.id, { method: 'DELETE' });
-    setPlanPayload(p);
-    closeModal('inspectorModal');
-    renderCalendar();
-    toast('Block deleted', 'ok');
-  }));
-  $('inspNotes').addEventListener('click', () => { const b = curBlock(); if (b) openNotes(b, false); });
-  $('inspQuiz').addEventListener('click', () => { const b = curBlock(); if (b) openQuiz(b); });
-  $('inspAsk').addEventListener('click', () => {
-    const b = curBlock(); if (!b) return;
-    closeModal('inspectorModal');
-    setView('pulsebot');
-    const subj = b.subject ? ' (' + b.subject + ')' : '';
-    sendChat('Help me study "' + blockTopic(b) + '"' + subj + '. I have a ' + b.duration + ' minute session scheduled.');
-  });
-  $('notesRefresh').addEventListener('click', () => { if (S.notesBlock) openNotes(S.notesBlock, true); });
-  $('quizBody').addEventListener('click', (e) => {
-    const o = e.target.closest('.quiz-opt');
-    if (o) answerQuiz(+o.dataset.idx);
-  });
-
-  /* ----- add block ----- */
-  $('addBlockForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    guard(async () => {
-      const title = $('abTitle').value.trim();
-      if (!title) { toast('Enter a title', 'error'); return; }
-      if (!$('abDate').value || !$('abStart').value) { toast('Pick a date and start time', 'error'); return; }
-      const dur = parseInt($('abDuration').value, 10);
-      if (!(dur >= 5 && dur <= 480)) { toast('Duration must be 5–480 minutes', 'error'); return; }
-      const p = await api('/api/plans/' + S.plan.id + '/blocks', {
-        method: 'POST',
-        body: {
-          title, type: $('abType').value, subject: $('abSubject').value.trim(), priority: $('abPriority').value,
-          date: $('abDate').value, start: $('abStart').value, duration: dur, repeat_weeks: parseInt($('abRepeat').value, 10) || 0,
-        },
-      });
-      setPlanPayload(p);
-      S.anchor = parseYmd($('abDate').value);
-      closeModal('addBlockModal');
-      renderCalendar();
-      toast('Block added', 'ok');
-    }, $('abSave'));
-  });
-
-  /* ----- plan modal ----- */
-  $('addSubjectBtn').addEventListener('click', () => { if ($('subjectList').children.length < 10) addSubjectRow('', 'medium'); });
-  $('planForm').addEventListener('submit', (e) => { e.preventDefault(); generatePlan(); });
-  $('blankPlanBtn').addEventListener('click', () => guard(blankPlan, $('blankPlanBtn')));
-
-  /* ----- habits ----- */
-  $('addHabitBtn').addEventListener('click', () => openHabitModal(null));
-  $('habitList').addEventListener('click', (e) => {
-    const card = e.target.closest('.habit-card'); if (!card) return;
-    const h = S.habits.find((x) => x.id === card.dataset.id); if (!h) return;
-    if (e.target.closest('.hc-edit')) openHabitModal(h);
-    else if (e.target.closest('.hc-del')) {
-      guard(async () => {
-        const ok = await confirmBox('Delete habit?', '“' + h.name + '” and its upcoming calendar blocks will be removed.', 'Delete');
-        if (!ok) return;
-        const r = await api('/api/habits/' + h.id + '?today=' + todayStr(), { method: 'DELETE' });
-        S.habits = r.habits || [];
-        renderHabits();
-        await reloadActivePlan();
-        toast('Habit deleted', 'ok');
-      });
-    }
-  });
-  $('habitForm').addEventListener('submit', (e) => { e.preventDefault(); guard(saveHabit, $('habitSave')); });
-
-  /* ----- focus ----- */
-  $('focusChips').addEventListener('click', (e) => {
-    const c = e.target.closest('.chip'); if (!c) return;
-    if (T.running || T.remaining < T.total) { toast('Reset the timer to change its length'); return; }
-    setTimerMinutes(+c.dataset.min);
-  });
-  $('timerStart').addEventListener('click', startTimer);
-  $('timerPause').addEventListener('click', () => stopTimer(false));
-  $('timerReset').addEventListener('click', () => stopTimer(true));
-  $('timerFinish').addEventListener('click', () => { stopTimer(false); finishTimer(); });
-
-  /* ----- settings ----- */
-  $('settingsForm').addEventListener('submit', (e) => { e.preventDefault(); guard(saveSettings, $('saveSettingsBtn')); });
-
-  /* ----- chat ----- */
-  $('chatForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const t = $('chatInput').value;
-    $('chatInput').value = ''; $('chatInput').style.height = 'auto';
-    sendChat(t);
-  });
-  $('chatInput').addEventListener('input', () => {
-    const el = $('chatInput'); el.style.height = 'auto'; el.style.height = Math.min(120, el.scrollHeight) + 'px';
-  });
-  $('chatInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && window.innerWidth >= 900) { e.preventDefault(); $('chatForm').requestSubmit(); }
-  });
-  $('chatChips').addEventListener('click', (e) => {
-    const c = e.target.closest('.chip'); if (c) sendChat(c.dataset.prompt);
-  });
-  $('chatClear').addEventListener('click', () => guard(async () => {
-    const ok = await confirmBox('Clear chat?', 'Your saved PulseBot conversation will be deleted.', 'Clear');
-    if (!ok) return;
-    await api('/api/chat', { method: 'DELETE' });
-    renderChat([]);
-  }));
-
-  /* ----- scan ----- */
-  $('scanCamBtn').addEventListener('click', () => $('scanCamInput').click());
-  $('scanGalBtn').addEventListener('click', () => $('scanGalInput').click());
-  const onScanFile = (e) => { const f = e.target.files && e.target.files[0]; guard(() => handleScanFile(f)); };
-  $('scanCamInput').addEventListener('change', onScanFile);
-  $('scanGalInput').addEventListener('change', onScanFile);
-  $('scanClearImg').addEventListener('click', clearScanImage);
-  $('scanModeChips').addEventListener('click', (e) => {
-    const c = e.target.closest('.chip'); if (!c) return;
-    S.scan.mode = c.dataset.mode;
-    document.querySelectorAll('#scanModeChips .chip').forEach((x) => x.classList.toggle('active', x === c));
-  });
-  $('scanBtn').addEventListener('click', solveScan);
-  $('scanCopy').addEventListener('click', () => { copyText(S.scan.result || '').then((ok) => toast(ok ? 'Solution copied' : 'Could not copy. Select the text manually.', ok ? 'ok' : 'error')); });
-  $('scanAsk').addEventListener('click', () => {
-    if (!S.scan.result) return;
-    setView('pulsebot');
-    sendChat('I scanned this question. Please explain it more simply and give me a similar practice question:\n\n' + S.scan.result.slice(0, 1500));
-  });
-  $('scanHistory').addEventListener('click', (e) => {
-    const it = e.target.closest('.sh-item'); if (!it) return;
-    const s = (S.scan.list || []).find((x) => x.id === it.dataset.id);
-    if (s) showScanResult(s.result);
-  });
-  $('scanClearHistory').addEventListener('click', () => guard(async () => {
-    if (!(S.scan.list || []).length) { toast('History is already empty'); return; }
-    const ok = await confirmBox('Clear scan history?', 'Your saved scans will be deleted.', 'Clear');
-    if (!ok) return;
-    await api('/api/scans', { method: 'DELETE' });
-    S.scan.list = [];
-    renderScanHistory();
-    $('scanResultCard').hidden = true;
-  }));
-
-  /* ----- housekeeping ----- */
-  let rt = null;
-  window.addEventListener('resize', () => {
-    clearTimeout(rt);
-    rt = setTimeout(() => { if (!$('appShell').hidden && S.view === 'calendar') { renderCalendar(); syncBannerHeight(); } }, 200);
-  });
-  setInterval(() => { if (!$('appShell').hidden && S.view === 'calendar') updateNowLine(); }, 60000);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !$('appShell').hidden && S.view === 'calendar') updateNowLine();
-  });
-}
-
-/* ======================= START ======================= */
-const REQUIRED_IDS = ['abDate','abDuration','abPriority','abRepeat','abSave','abStart','abSubject','abTitle','abType','addBlockBtn','addBlockForm','addHabitBtn','addSubjectBtn','appShell','applyPreviewBtn','blankPlanBtn','calEmpty','calGrid','calHead','calLabel','calNext','calPrev','calToday','calWrap','chartAlloc','chartSubjects','chatChips','chatClear','chatForm','chatInput','chatLog','chatSend','confirmOk','confirmText','confirmTitle','deletePlanBtn','discardPreviewBtn','emptyCreateBtn','exportIcsBtn','focusChips','focusSubject','focusToday','focusWeek','fontOpts','goalBar','goalLabel','goalPct','habitError','habitForm','habitHeading','habitList','habitSave','hbDays','hbDefense','hbDuration','hbEarliest','hbIdeal','hbLatest','hbName','inspAsk','inspDate','inspDefense','inspDelete','inspDone','inspDuration','inspForm','inspHeading','inspLock','inspMeta','inspNotes','inspPriority','inspQuiz','inspSave','inspStart','inspSubject','inspTitle','inspTopic','kpiDefended','kpiStreak','kpiTasks','loginBtn','loginError','loginForm','loginPin','loginScreen','loginUser','logoutBtn','nav','newPlanBtn','notesBody','notesRefresh','notesTitle','plDays','plExam','plGoal','plHours','plName','plSession','plStart','planError','planForm','planGenBtn','planSelect','previewBanner','previewInfo','printArea','printBtn','quizBody','quizTitle','rebalanceBtn','saveSettingsBtn','scanAsk','scanBtn','scanCamBtn','scanCamInput','scanClearHistory','scanClearImg','scanCopy','scanGalBtn','scanGalInput','scanHistory','scanModeChips','scanNote','scanPreview','scanPreviewWrap','scanResult','scanResultCard','scanSubject','setBuffer','setDefense','setEnd','setMaxDaily','setSession','setStart','setVision','setWeeklyGoal','settingsForm','splash','splashSwitch','splashText','streakNum','subjectList','themeBtn','themeOpts','timerDisplay','timerFinish','timerPause','timerReset','timerRing','timerStart','toast','userName','viewSeg','viewTitle'];
-
-function startupProblem(msg) {
-  const le = document.getElementById('loginError');
-  const ls = document.getElementById('loginScreen');
-  const sp = document.getElementById('splash');
-  if (sp) sp.hidden = true;
-  if (ls) ls.hidden = false;
-  if (le) { le.textContent = msg; le.hidden = false; }
-}
-
-window.addEventListener('error', (ev) => {
-  const login = document.getElementById('loginScreen');
-  if (login && !login.hidden) startupProblem('Something went wrong while loading: ' + (ev && ev.message ? ev.message : 'unknown error') + '. Hard-refresh and make sure index.html, style.css and app.js are all the v9 versions.');
-});
-
-(function start() {
-  const missing = REQUIRED_IDS.filter((id) => !document.getElementById(id));
-  const foot = document.querySelector('.login-foot');
-  if (foot) foot.textContent = 'LearnPulse OS v9 · Viswesh & Team, Dept of CSE';
-  if (missing.length) {
-    startupProblem('index.html is out of date (missing: ' + missing.slice(0, 4).join(', ') + (missing.length > 4 ? ', …' : '') + '). Paste the v9 index.html, commit, then hard-refresh.');
-    return;
-  }
-  wire();
-  renderTimer();
-  init();
-})();
-
-})();
+      if (!err.silent) { S.user = null; S.token = null; showErr($('loginError'), err
