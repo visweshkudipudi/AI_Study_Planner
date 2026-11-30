@@ -680,7 +680,8 @@ html[data-font="mono"] .brand-name, html[data-font="mono"] .tb-title { letter-sp
 :root[data-theme="bw"] .blk.t-task.p4 { background: #fff; border-left-width: 3px; }
 :root[data-theme="bw"] .blk.t-habit { background: repeating-linear-gradient(135deg, #fff 0 6px, #e2e2e2 6px 8px); }
 :root[data-theme="bw"] .blk.t-fixed {
-  background: repeating-linear-gradient(45deg, #fff 0 5px, #cfcfcf 5px 6px), repeating-linear-gradient(-45deg, transparent 0 5px, #cfcfcf 5px 6px);
+  background: #fff;
+  background-image: repeating-linear-gradient(45deg, transparent 0 5px, #cfcfcf 5px 6px), repeating-linear-gradient(-45deg, transparent 0 5px, #cfcfcf 5px 6px);
   border-left-style: double; border-left-width: 6px;
 }
 :root[data-theme="bw"] .blk.t-buffer { background: transparent; border: 1.5px dashed #555; color: #555; }
@@ -791,7 +792,6 @@ html[data-font="mono"] .brand-name, html[data-font="mono"] .tb-title { letter-sp
   .lo-ico { display: none; }
   .pill.streak { padding: 0 6px; }
 }
-
 
 body.previewing { --banner-h: 64px; }
 @media (max-width: 899px) { body.previewing { --banner-h: 96px; } }
