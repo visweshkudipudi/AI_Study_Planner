@@ -1,8 +1,8 @@
 """
-LearnPulse OS - Backend API (v9: Scanner AI + Vision Model Config)
+LearnPulse OS - Backend API
 Developed by Viswesh & Team, Dept of CSE
 
-FastAPI + MongoDB Atlas + Groq (openai/gpt-oss-120b + meta-llama/llama-4-scout-17b-16e-instruct).
+FastAPI + MongoDB Atlas + Groq (openai/gpt-oss-120b).
 Everything lives in one MongoDB document per student inside the isolated
 collection `learnpulse_os_accounts`.
 
@@ -57,7 +57,7 @@ DEFAULT_SETTINGS = {
 BLOCK_TYPES = {"focus", "task", "habit", "fixed"}
 PRIORITIES = ["P1", "P2", "P3", "P4"]
 
-app = FastAPI(title="LearnPulse OS API", version="9.0")
+app = FastAPI(title="LearnPulse OS API", version="6.0")
 
 
 @app.middleware("http")
@@ -150,22 +150,6 @@ def clamp(v: Any, lo: int, hi: int, default: int) -> int:
     return max(lo, min(hi, v))
 
 
-def parse_dur(v: Any, default: int = 45) -> int:
-    if isinstance(v, (int, float)):
-        raw = float(v)
-    else:
-        txt = str(v or "").lower()
-        h = re.search(r"(\d+(?:\.\d+)?)\s*(?:hr|hour|h)\b", txt)
-        m = re.search(r"(\d+(?:\.\d+)?)\s*(?:min|m)\b", txt)
-        if h or m:
-            raw = (float(h.group(1)) * 60 if h else 0.0) + (float(m.group(1)) if m else 0.0)
-        else:
-            num = re.search(r"\d+(?:\.\d+)?", txt)
-            raw = float(num.group(0)) if num else float(default)
-    rounded = int(round(raw / 5.0) * 5)
-    return max(15, min(120, rounded if rounded > 0 else default))
-
-
 def prio_rank(p: str) -> int:
     return {"P1": 0, "P2": 1, "P3": 2, "P4": 3}.get(p, 2)
 
@@ -198,7 +182,7 @@ def doc_defaults() -> Dict[str, Any]:
 
 def normalize(doc: Dict[str, Any]) -> Dict[str, Any]:
     for k, v in doc_defaults().items():
-        if k not in doc or (doc[k] is None and v is not None):
+        if k not in doc or doc[k] is None and v is not None:
             doc[k] = v
         elif v is not None and not isinstance(doc[k], type(v)):
             if isinstance(v, float) and isinstance(doc[k], int):
@@ -773,12 +757,12 @@ class ChatIn(BaseModel):
 # --------------------------------------------------------------------------
 @app.get("/")
 def root():
-    return {"app": "LearnPulse OS API", "version": "9.0", "status": "ok"}
+    return {"app": "LearnPulse OS API", "status": "ok"}
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "app": "LearnPulse OS", "version": "9.0", "time": now_iso()}
+    return {"status": "ok", "app": "LearnPulse OS", "time": now_iso()}
 
 
 # --------------------------------------------------------------------------
@@ -953,7 +937,7 @@ def ai_plan_tasks(body: GenerateIn, subjects, weak) -> List[Dict[str, Any]]:
     if not isinstance(raw, list):
         return []
     tasks = []
-    for t in raw[:80]:
+    for i, t in enumerate(raw[:80]):
         if not isinstance(t, dict):
             continue
         title = str(t.get("title") or t.get("topic") or "").strip()
@@ -966,7 +950,7 @@ def ai_plan_tasks(body: GenerateIn, subjects, weak) -> List[Dict[str, Any]]:
             "subject": str(t.get("subject", ""))[:60],
             "topic": str(t.get("topic", ""))[:120],
             "type": kind,
-            "duration": parse_dur(t.get("duration", 45), 45),
+            "duration": clamp(round(float(t.get("duration", 45) or 45) / 5) * 5, 15, 120, 45),
             "priority": pr if pr in PRIORITIES else "P2",
             "pref": clamp(t.get("day", 1), 1, body.days, 1) - 1,
         })
