@@ -1,4 +1,4 @@
-/* LearnPulse OS - app.js (v6)
+/* LearnPulse OS - app.js (v9: scanner, themes, fonts)
    Viswesh & Team, Dept of CSE
    Vanilla JS. Talks to the FastAPI backend on Render. */
 (function () {
@@ -9,12 +9,17 @@ const API_BASE = 'https://ai-study-planner2-lac.vercel.app';
 const HOUR_PX = 56;          // must match --hour in style.css
 const DAY_START = 360;       // 6:00 AM in minutes
 const DAY_END = 1380;        // 11:00 PM in minutes
-const LS = { user: 'lp_user', token: 'lp_token', theme: 'lp_theme', focus: 'lp_focus' };
+const LS = { user: 'lp_user', token: 'lp_token', theme: 'lp_theme', font: 'lp_font', focus: 'lp_focus' };
+const THEMES = ['light', 'dark', 'bw'];
+const THEME_NAME = { light: 'Light', dark: 'Dark', bw: 'Black & White' };
+const THEME_ICON = { light: '☀️', dark: '🌙', bw: '◐' };
+const FONTS = ['inter', 'poppins', 'nunito', 'merriweather', 'grotesk', 'mono'];
+const MAX_SCANS = 10;
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const HDOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const TYPE_LABEL = { focus: 'Focus time', task: 'Task', habit: 'Habit', fixed: 'Fixed class' };
-const VIEW_TITLE = { calendar: 'Calendar', habits: 'Habits', focus: 'Focus', analytics: 'Analytics', pulsebot: 'PulseBot', settings: 'Settings' };
+const VIEW_TITLE = { calendar: 'Calendar', habits: 'Habits', focus: 'Focus', analytics: 'Analytics', scan: 'Scan AI', pulsebot: 'PulseBot', settings: 'Settings' };
 
 const $ = (id) => document.getElementById(id);
 
@@ -26,6 +31,7 @@ const S = {
   preview: null, selBlock: null, weeklyMinutes: 0, streak: 0,
   charts: { alloc: null, subjects: null },
   chatBusy: false, quiz: null, notesBlock: null, editHabit: null,
+  scan: { dataUrl: null, mode: 'steps', result: '', list: [] }, scanning: false,
 };
 
 /* ======================= UTILS ======================= */
@@ -201,18 +207,37 @@ function md(src) {
   return out.join('');
 }
 
-/* ======================= THEME ======================= */
+/* ======================= THEME + FONT ======================= */
+function syncAppearanceUi() {
+  const t = document.documentElement.getAttribute('data-theme') || 'light';
+  const f = document.documentElement.getAttribute('data-font') || 'inter';
+  $('themeBtn').textContent = THEME_ICON[t] || '☀️';
+  $('themeBtn').title = 'Theme: ' + (THEME_NAME[t] || t) + ' (tap to change)';
+  document.querySelectorAll('#themeOpts .opt-card').forEach((c) => c.classList.toggle('active', c.dataset.theme === t));
+  document.querySelectorAll('#fontOpts .opt-card').forEach((c) => c.classList.toggle('active', c.dataset.font === f));
+}
 function applyTheme(t) {
+  if (THEMES.indexOf(t) < 0) t = 'light';
   document.documentElement.setAttribute('data-theme', t);
   try { localStorage.setItem(LS.theme, t); } catch (e) { /* ignore */ }
-  $('themeBtn').textContent = t === 'dark' ? '☀️' : '🌙';
+  syncAppearanceUi();
+  if (S.view === 'analytics' && !$('appShell').hidden) loadAnalytics();
+}
+function applyFont(f) {
+  if (FONTS.indexOf(f) < 0) f = 'inter';
+  document.documentElement.setAttribute('data-font', f);
+  try { localStorage.setItem(LS.font, f); } catch (e) { /* ignore */ }
+  syncAppearanceUi();
   if (S.view === 'analytics' && !$('appShell').hidden) loadAnalytics();
 }
 function initTheme() {
-  let t = 'light';
-  try { t = localStorage.getItem(LS.theme) || 'light'; } catch (e) { /* ignore */ }
+  let t = 'light', f = 'inter';
+  try { t = localStorage.getItem(LS.theme) || 'light'; f = localStorage.getItem(LS.font) || 'inter'; } catch (e) { /* ignore */ }
+  if (THEMES.indexOf(t) < 0) t = 'light';
+  if (FONTS.indexOf(f) < 0) f = 'inter';
   document.documentElement.setAttribute('data-theme', t);
-  $('themeBtn').textContent = t === 'dark' ? '☀️' : '🌙';
+  document.documentElement.setAttribute('data-font', f);
+  syncAppearanceUi();
 }
 
 /* ======================= SCREENS / AUTH ======================= */
@@ -227,7 +252,7 @@ function resetToLogin(message) {
   clearPreview(true);
   closeAllModals();
   try {
-    Object.keys(localStorage).filter((k) => k.indexOf('lp_') === 0 && k !== LS.theme)
+    Object.keys(localStorage).filter((k) => k.indexOf('lp_') === 0 && k !== LS.theme && k !== LS.font)
       .forEach((k) => localStorage.removeItem(k));
   } catch (e) { /* ignore */ }
   if (S.charts.alloc) { S.charts.alloc.destroy(); S.charts.alloc = null; }
@@ -237,6 +262,10 @@ function resetToLogin(message) {
   S.weeklyMinutes = 0; S.streak = 0; S.view = 'calendar'; S.chatBusy = false;
   $('calGrid').innerHTML = ''; $('calHead').innerHTML = '';
   $('chatLog').innerHTML = ''; $('habitList').innerHTML = '';
+  S.scan = { dataUrl: null, mode: 'steps', result: '', list: [] }; S.scanning = false;
+  $('scanResult').innerHTML = ''; $('scanHistory').innerHTML = ''; $('scanResultCard').hidden = true;
+  clearScanImage();
+  $('scanSubject').value = ''; $('scanNote').value = '';
   $('loginForm').reset();
   $('loginUser').value = ''; $('loginPin').value = '';
   $('loginBtn').classList.remove('loading');
@@ -318,8 +347,9 @@ function setView(name) {
   else if (name === 'habits') loadHabits();
   else if (name === 'focus') { renderTimer(); updateFocusStats(); }
   else if (name === 'analytics') loadAnalytics();
+  else if (name === 'scan') loadScans();
   else if (name === 'pulsebot') loadChat();
-  else if (name === 'settings') fillSettings();
+  else if (name === 'settings') { fillSettings(); syncAppearanceUi(); }
 }
 
 /* ======================= PLANS / CALENDAR DATA ======================= */
@@ -487,9 +517,16 @@ function shiftCalendar(dir) {
 }
 
 /* ======================= PREVIEW / REBALANCE ======================= */
+function syncBannerHeight() {
+  if (S.preview) {
+    const h = $('previewBanner').offsetHeight || 60;
+    document.body.style.setProperty('--banner-h', (h + 10) + 'px');
+  } else document.body.style.removeProperty('--banner-h');
+}
 function clearPreview(silent) {
   S.preview = null;
   document.body.classList.remove('previewing');
+  document.body.style.removeProperty('--banner-h');
   $('previewBanner').hidden = true;
   if (!silent && S.view === 'calendar') renderCalendar();
 }
@@ -513,6 +550,7 @@ async function startRebalance() {
   const dates = r.blocks.filter((b) => r.changed.indexOf(b.id) >= 0).map((b) => b.date).sort();
   if (dates.length && dates.every((d) => vis.indexOf(d) < 0)) S.anchor = parseYmd(dates[0]);
   renderCalendar();
+  syncBannerHeight();
   window.scrollTo(0, 0);
 }
 
@@ -1029,22 +1067,26 @@ function drawCharts(a) {
   if (typeof Chart === 'undefined') return;
   const cs = getComputedStyle(document.documentElement);
   const text = cs.getPropertyValue('--muted').trim() || '#64748b';
+  const strong = cs.getPropertyValue('--text').trim() || '#0f172a';
+  const bw = document.documentElement.getAttribute('data-theme') === 'bw';
+  const palette = bw ? ['#000000', '#555555', '#8c8c8c', '#bdbdbd', '#e0e0e0'] : ['#14b8a6', '#3b82f6', '#8b5cf6', '#64748b', '#cbd5e1'];
+  const barColor = bw ? '#000000' : '#14b8a6';
   const grid = cs.getPropertyValue('--border').trim() || '#e2e8f0';
   const surface = cs.getPropertyValue('--surface').trim() || '#fff';
   Chart.defaults.color = text;
-  Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily || 'Inter, system-ui, sans-serif';
   if (S.charts.alloc) S.charts.alloc.destroy();
   if (S.charts.subjects) S.charts.subjects.destroy();
   S.charts.alloc = new Chart($('chartAlloc'), {
     type: 'doughnut',
     data: {
       labels: a.allocation.labels,
-      datasets: [{ data: a.allocation.hours, backgroundColor: ['#14b8a6', '#3b82f6', '#8b5cf6', '#64748b', '#cbd5e1'], borderColor: surface, borderWidth: 2 }],
+      datasets: [{ data: a.allocation.hours, backgroundColor: palette, borderColor: bw ? '#000000' : surface, borderWidth: 2 }],
     },
     options: {
       responsive: true, maintainAspectRatio: false, cutout: '62%',
       plugins: {
-        legend: { position: 'bottom', labels: { boxWidth: 12, padding: 12 } },
+        legend: { position: 'bottom', labels: { color: strong, boxWidth: 12, padding: 12 } },
         tooltip: { callbacks: { label: (c) => ' ' + c.label + ': ' + c.parsed + ' h' } },
       },
     },
@@ -1053,7 +1095,7 @@ function drawCharts(a) {
     type: 'bar',
     data: {
       labels: a.subjects.map((s) => s.subject),
-      datasets: [{ data: a.subjects.map((s) => s.pct), backgroundColor: '#14b8a6', borderRadius: 6, maxBarThickness: 26 }],
+      datasets: [{ data: a.subjects.map((s) => s.pct), backgroundColor: barColor, borderRadius: 6, maxBarThickness: 26 }],
     },
     options: {
       indexAxis: 'y', responsive: true, maintainAspectRatio: false,
@@ -1079,19 +1121,123 @@ function fillSettings() {
   $('setWeeklyGoal').value = s.weekly_goal_hours;
   $('setDefense').value = s.defense_mode;
   $('setSession').value = s.default_session;
+  $('setVision').value = s.vision_model || '';
 }
 async function saveSettings() {
   const body = {
     study_start: $('setStart').value, study_end: $('setEnd').value,
     buffer_min: parseInt($('setBuffer').value, 10), max_daily_hours: parseFloat($('setMaxDaily').value),
     weekly_goal_hours: parseFloat($('setWeeklyGoal').value), defense_mode: $('setDefense').value,
-    default_session: parseInt($('setSession').value, 10),
+    default_session: parseInt($('setSession').value, 10), vision_model: $('setVision').value.trim(),
   };
   Object.keys(body).forEach((k) => { if (body[k] === '' || (typeof body[k] === 'number' && isNaN(body[k]))) delete body[k]; });
   const r = await api('/api/settings', { method: 'PUT', body });
   S.settings = r.settings;
   fillSettings();
   toast('Settings saved', 'ok');
+}
+
+/* ======================= AI QUESTION SCANNER ======================= */
+function loadImage(src) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = () => rej(new Error('Could not read that image. Try a JPG or PNG photo.'));
+    img.src = src;
+  });
+}
+async function compressTo(src, maxDim, quality) {
+  const img = await loadImage(src);
+  let w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  if (!w || !h) throw new Error('Could not read that image.');
+  const sc = Math.min(1, maxDim / Math.max(w, h));
+  w = Math.max(1, Math.round(w * sc)); h = Math.max(1, Math.round(h * sc));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', quality);
+}
+async function handleScanFile(file) {
+  if (!file) return;
+  if (file.type && file.type.indexOf('image/') !== 0) throw new Error('Please choose an image file.');
+  const url = URL.createObjectURL(file);
+  try { S.scan.dataUrl = await compressTo(url, 1200, 0.82); }
+  finally { URL.revokeObjectURL(url); }
+  $('scanPreview').src = S.scan.dataUrl;
+  $('scanPreviewWrap').hidden = false;
+}
+function clearScanImage() {
+  S.scan.dataUrl = null;
+  $('scanPreview').removeAttribute('src');
+  $('scanPreviewWrap').hidden = true;
+  $('scanCamInput').value = ''; $('scanGalInput').value = '';
+}
+function showScanResult(txt) {
+  S.scan.result = txt;
+  $('scanResult').innerHTML = md(txt);
+  $('scanResultCard').hidden = false;
+  try { $('scanResultCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { /* ignore */ }
+}
+function renderScanHistory() {
+  const el = $('scanHistory');
+  const list = S.scan.list || [];
+  if (!list.length) { el.innerHTML = '<div class="sh-empty">No scans yet. Your last ' + MAX_SCANS + ' solutions appear here.</div>'; return; }
+  el.innerHTML = list.map((s) =>
+    '<button type="button" class="sh-item" data-id="' + esc(s.id) + '">' +
+    (s.thumb ? '<img class="sh-thumb" alt="" src="' + esc(s.thumb) + '">' : '<span class="sh-thumb"></span>') +
+    '<span class="sh-body"><span class="sh-title" style="display:block">' + esc(s.title) + '</span>' +
+    '<span class="sh-meta">' + esc(new Date(s.ts).toLocaleString()) + (s.subject ? ' · ' + esc(s.subject) : '') + '</span></span></button>').join('');
+}
+async function loadScans() {
+  renderScanHistory();
+  try {
+    const r = await api('/api/scans');
+    S.scan.list = r.scans || [];
+    renderScanHistory();
+  } catch (e) { if (!e.silent) toast(e.message, 'error'); }
+}
+async function solveScan() {
+  if (S.scanning) return;
+  if (!S.scan.dataUrl) { toast('Take a photo or upload an image first'); return; }
+  S.scanning = true;
+  const btn = $('scanBtn'), label = btn.textContent;
+  btn.textContent = 'Reading question…';
+  btn.classList.add('loading');
+  try {
+    let thumb = '';
+    try { thumb = await compressTo(S.scan.dataUrl, 96, 0.6); } catch (e) { /* ignore */ }
+    const r = await api('/api/ai/scan', {
+      method: 'POST', timeout: 120000,
+      body: { image: S.scan.dataUrl, thumb, mode: S.scan.mode, subject: $('scanSubject').value.trim(), note: $('scanNote').value.trim() },
+    });
+    S.scan.list = r.scans || [];
+    renderScanHistory();
+    showScanResult(r.result);
+  } catch (e) {
+    if (!e.silent) toast(e.message, 'error');
+  } finally {
+    S.scanning = false;
+    btn.textContent = label;
+    btn.classList.remove('loading');
+  }
+}
+function legacyCopy(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (e) { return false; }
+}
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).then(() => true).catch(() => legacyCopy(text));
+  }
+  return Promise.resolve(legacyCopy(text));
 }
 
 /* ======================= PULSEBOT ======================= */
@@ -1174,7 +1320,14 @@ function wire() {
   $('loginPin').addEventListener('input', () => { $('loginPin').value = $('loginPin').value.replace(/\D/g, '').slice(0, 4); });
   $('splashSwitch').addEventListener('click', () => resetToLogin());
   $('logoutBtn').addEventListener('click', logout);
-  $('themeBtn').addEventListener('click', () => applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'));
+  $('themeBtn').addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme') || 'light';
+    const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
+    applyTheme(next);
+    toast('Theme: ' + THEME_NAME[next]);
+  });
+  $('themeOpts').addEventListener('click', (e) => { const c = e.target.closest('.opt-card'); if (c) applyTheme(c.dataset.theme); });
+  $('fontOpts').addEventListener('click', (e) => { const c = e.target.closest('.opt-card'); if (c) applyFont(c.dataset.font); });
 
   /* ----- nav ----- */
   $('nav').addEventListener('click', (e) => {
@@ -1370,11 +1523,45 @@ function wire() {
     renderChat([]);
   }));
 
+  /* ----- scan ----- */
+  $('scanCamBtn').addEventListener('click', () => $('scanCamInput').click());
+  $('scanGalBtn').addEventListener('click', () => $('scanGalInput').click());
+  const onScanFile = (e) => { const f = e.target.files && e.target.files[0]; guard(() => handleScanFile(f)); };
+  $('scanCamInput').addEventListener('change', onScanFile);
+  $('scanGalInput').addEventListener('change', onScanFile);
+  $('scanClearImg').addEventListener('click', clearScanImage);
+  $('scanModeChips').addEventListener('click', (e) => {
+    const c = e.target.closest('.chip'); if (!c) return;
+    S.scan.mode = c.dataset.mode;
+    document.querySelectorAll('#scanModeChips .chip').forEach((x) => x.classList.toggle('active', x === c));
+  });
+  $('scanBtn').addEventListener('click', solveScan);
+  $('scanCopy').addEventListener('click', () => { copyText(S.scan.result || '').then((ok) => toast(ok ? 'Solution copied' : 'Could not copy. Select the text manually.', ok ? 'ok' : 'error')); });
+  $('scanAsk').addEventListener('click', () => {
+    if (!S.scan.result) return;
+    setView('pulsebot');
+    sendChat('I scanned this question. Please explain it more simply and give me a similar practice question:\n\n' + S.scan.result.slice(0, 1500));
+  });
+  $('scanHistory').addEventListener('click', (e) => {
+    const it = e.target.closest('.sh-item'); if (!it) return;
+    const s = (S.scan.list || []).find((x) => x.id === it.dataset.id);
+    if (s) showScanResult(s.result);
+  });
+  $('scanClearHistory').addEventListener('click', () => guard(async () => {
+    if (!(S.scan.list || []).length) { toast('History is already empty'); return; }
+    const ok = await confirmBox('Clear scan history?', 'Your saved scans will be deleted.', 'Clear');
+    if (!ok) return;
+    await api('/api/scans', { method: 'DELETE' });
+    S.scan.list = [];
+    renderScanHistory();
+    $('scanResultCard').hidden = true;
+  }));
+
   /* ----- housekeeping ----- */
   let rt = null;
   window.addEventListener('resize', () => {
     clearTimeout(rt);
-    rt = setTimeout(() => { if (!$('appShell').hidden && S.view === 'calendar') renderCalendar(); }, 200);
+    rt = setTimeout(() => { if (!$('appShell').hidden && S.view === 'calendar') { renderCalendar(); syncBannerHeight(); } }, 200);
   });
   setInterval(() => { if (!$('appShell').hidden && S.view === 'calendar') updateNowLine(); }, 60000);
   document.addEventListener('visibilitychange', () => {
@@ -1383,8 +1570,33 @@ function wire() {
 }
 
 /* ======================= START ======================= */
-wire();
-renderTimer();
-init();
+const REQUIRED_IDS = ['abDate','abDuration','abPriority','abRepeat','abSave','abStart','abSubject','abTitle','abType','addBlockBtn','addBlockForm','addHabitBtn','addSubjectBtn','appShell','applyPreviewBtn','blankPlanBtn','calEmpty','calGrid','calHead','calLabel','calNext','calPrev','calToday','calWrap','chartAlloc','chartSubjects','chatChips','chatClear','chatForm','chatInput','chatLog','chatSend','confirmOk','confirmText','confirmTitle','deletePlanBtn','discardPreviewBtn','emptyCreateBtn','exportIcsBtn','focusChips','focusSubject','focusToday','focusWeek','fontOpts','goalBar','goalLabel','goalPct','habitError','habitForm','habitHeading','habitList','habitSave','hbDays','hbDefense','hbDuration','hbEarliest','hbIdeal','hbLatest','hbName','inspAsk','inspDate','inspDefense','inspDelete','inspDone','inspDuration','inspForm','inspHeading','inspLock','inspMeta','inspNotes','inspPriority','inspQuiz','inspSave','inspStart','inspSubject','inspTitle','inspTopic','kpiDefended','kpiStreak','kpiTasks','loginBtn','loginError','loginForm','loginPin','loginScreen','loginUser','logoutBtn','nav','newPlanBtn','notesBody','notesRefresh','notesTitle','plDays','plExam','plGoal','plHours','plName','plSession','plStart','planError','planForm','planGenBtn','planSelect','previewBanner','previewInfo','printArea','printBtn','quizBody','quizTitle','rebalanceBtn','saveSettingsBtn','scanAsk','scanBtn','scanCamBtn','scanCamInput','scanClearHistory','scanClearImg','scanCopy','scanGalBtn','scanGalInput','scanHistory','scanModeChips','scanNote','scanPreview','scanPreviewWrap','scanResult','scanResultCard','scanSubject','setBuffer','setDefense','setEnd','setMaxDaily','setSession','setStart','setVision','setWeeklyGoal','settingsForm','splash','splashSwitch','splashText','streakNum','subjectList','themeBtn','themeOpts','timerDisplay','timerFinish','timerPause','timerReset','timerRing','timerStart','toast','userName','viewSeg','viewTitle'];
+
+function startupProblem(msg) {
+  const le = document.getElementById('loginError');
+  const ls = document.getElementById('loginScreen');
+  const sp = document.getElementById('splash');
+  if (sp) sp.hidden = true;
+  if (ls) ls.hidden = false;
+  if (le) { le.textContent = msg; le.hidden = false; }
+}
+
+window.addEventListener('error', (ev) => {
+  const login = document.getElementById('loginScreen');
+  if (login && !login.hidden) startupProblem('Something went wrong while loading: ' + (ev && ev.message ? ev.message : 'unknown error') + '. Hard-refresh and make sure index.html, style.css and app.js are all the v9 versions.');
+});
+
+(function start() {
+  const missing = REQUIRED_IDS.filter((id) => !document.getElementById(id));
+  const foot = document.querySelector('.login-foot');
+  if (foot) foot.textContent = 'LearnPulse OS v9 · Viswesh & Team, Dept of CSE';
+  if (missing.length) {
+    startupProblem('index.html is out of date (missing: ' + missing.slice(0, 4).join(', ') + (missing.length > 4 ? ', …' : '') + '). Paste the v9 index.html, commit, then hard-refresh.');
+    return;
+  }
+  wire();
+  renderTimer();
+  init();
+})();
 
 })();
