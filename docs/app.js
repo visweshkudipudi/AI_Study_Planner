@@ -1,6 +1,6 @@
-/* LearnPulse OS - app.js (v9: scanner, themes, fonts)
+/* LearnPulse OS - app.js (v6)
    Viswesh & Team, Dept of CSE
-   Vanilla JS. Talks to the FastAPI backend on Vercel. */
+   Vanilla JS. Talks to the FastAPI backend on Render. */
 (function () {
 'use strict';
 
@@ -9,17 +9,12 @@ const API_BASE = 'https://ai-study-planner2-lac.vercel.app';
 const HOUR_PX = 56;          // must match --hour in style.css
 const DAY_START = 360;       // 6:00 AM in minutes
 const DAY_END = 1380;        // 11:00 PM in minutes
-const LS = { user: 'lp_user', token: 'lp_token', theme: 'lp_theme', font: 'lp_font', focus: 'lp_focus' };
-const THEMES = ['light', 'dark', 'bw'];
-const THEME_NAME = { light: 'Light', dark: 'Dark', bw: 'Black & White' };
-const THEME_ICON = { light: '☀️', dark: '🌙', bw: '◐' };
-const FONTS = ['inter', 'poppins', 'nunito', 'merriweather', 'grotesk', 'mono'];
-const MAX_SCANS = 10;
+const LS = { user: 'lp_user', token: 'lp_token', theme: 'lp_theme', focus: 'lp_focus' };
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const HDOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const TYPE_LABEL = { focus: 'Focus time', task: 'Task', habit: 'Habit', fixed: 'Fixed class' };
-const VIEW_TITLE = { calendar: 'Calendar', habits: 'Habits', focus: 'Focus', analytics: 'Analytics', scan: 'Scan AI', pulsebot: 'PulseBot', settings: 'Settings' };
+const VIEW_TITLE = { calendar: 'Calendar', habits: 'Habits', focus: 'Focus', analytics: 'Analytics', pulsebot: 'PulseBot', settings: 'Settings' };
 
 const $ = (id) => document.getElementById(id);
 
@@ -31,7 +26,6 @@ const S = {
   preview: null, selBlock: null, weeklyMinutes: 0, streak: 0,
   charts: { alloc: null, subjects: null },
   chatBusy: false, quiz: null, notesBlock: null, editHabit: null,
-  scan: { dataUrl: null, mode: 'steps', result: '', list: [] }, scanning: false,
 };
 
 /* ======================= UTILS ======================= */
@@ -99,7 +93,7 @@ async function api(path, opts) {
   } catch (e) {
     clearTimeout(timer);
     throw new Error(e && e.name === 'AbortError'
-      ? 'The server took too long to respond. Please try again.'
+      ? 'The server took too long to respond. It may be waking up, so please try again.'
       : 'Cannot reach the server. Check your internet connection.');
   }
   clearTimeout(timer);
@@ -207,37 +201,18 @@ function md(src) {
   return out.join('');
 }
 
-/* ======================= THEME + FONT ======================= */
-function syncAppearanceUi() {
-  const t = document.documentElement.getAttribute('data-theme') || 'light';
-  const f = document.documentElement.getAttribute('data-font') || 'inter';
-  $('themeBtn').textContent = THEME_ICON[t] || '☀️';
-  $('themeBtn').title = 'Theme: ' + (THEME_NAME[t] || t) + ' (tap to change)';
-  document.querySelectorAll('#themeOpts .opt-card').forEach((c) => c.classList.toggle('active', c.dataset.theme === t));
-  document.querySelectorAll('#fontOpts .opt-card').forEach((c) => c.classList.toggle('active', c.dataset.font === f));
-}
+/* ======================= THEME ======================= */
 function applyTheme(t) {
-  if (THEMES.indexOf(t) < 0) t = 'light';
   document.documentElement.setAttribute('data-theme', t);
   try { localStorage.setItem(LS.theme, t); } catch (e) { /* ignore */ }
-  syncAppearanceUi();
-  if (S.view === 'analytics' && !$('appShell').hidden) loadAnalytics();
-}
-function applyFont(f) {
-  if (FONTS.indexOf(f) < 0) f = 'inter';
-  document.documentElement.setAttribute('data-font', f);
-  try { localStorage.setItem(LS.font, f); } catch (e) { /* ignore */ }
-  syncAppearanceUi();
+  $('themeBtn').textContent = t === 'dark' ? '☀️' : '🌙';
   if (S.view === 'analytics' && !$('appShell').hidden) loadAnalytics();
 }
 function initTheme() {
-  let t = 'light', f = 'inter';
-  try { t = localStorage.getItem(LS.theme) || 'light'; f = localStorage.getItem(LS.font) || 'inter'; } catch (e) { /* ignore */ }
-  if (THEMES.indexOf(t) < 0) t = 'light';
-  if (FONTS.indexOf(f) < 0) f = 'inter';
+  let t = 'light';
+  try { t = localStorage.getItem(LS.theme) || 'light'; } catch (e) { /* ignore */ }
   document.documentElement.setAttribute('data-theme', t);
-  document.documentElement.setAttribute('data-font', f);
-  syncAppearanceUi();
+  $('themeBtn').textContent = t === 'dark' ? '☀️' : '🌙';
 }
 
 /* ======================= SCREENS / AUTH ======================= */
@@ -252,7 +227,7 @@ function resetToLogin(message) {
   clearPreview(true);
   closeAllModals();
   try {
-    Object.keys(localStorage).filter((k) => k.indexOf('lp_') === 0 && k !== LS.theme && k !== LS.font)
+    Object.keys(localStorage).filter((k) => k.indexOf('lp_') === 0 && k !== LS.theme)
       .forEach((k) => localStorage.removeItem(k));
   } catch (e) { /* ignore */ }
   if (S.charts.alloc) { S.charts.alloc.destroy(); S.charts.alloc = null; }
@@ -262,10 +237,6 @@ function resetToLogin(message) {
   S.weeklyMinutes = 0; S.streak = 0; S.view = 'calendar'; S.chatBusy = false;
   $('calGrid').innerHTML = ''; $('calHead').innerHTML = '';
   $('chatLog').innerHTML = ''; $('habitList').innerHTML = '';
-  S.scan = { dataUrl: null, mode: 'steps', result: '', list: [] }; S.scanning = false;
-  $('scanResult').innerHTML = ''; $('scanHistory').innerHTML = ''; $('scanResultCard').hidden = true;
-  clearScanImage();
-  $('scanSubject').value = ''; $('scanNote').value = '';
   $('loginForm').reset();
   $('loginUser').value = ''; $('loginPin').value = '';
   $('loginBtn').classList.remove('loading');
@@ -319,7 +290,7 @@ async function init() {
     S.user = u; S.token = t;
     showScreen('splash');
     $('splashText').textContent = 'Signing you in…';
-    const slow = setTimeout(() => { $('splashText').textContent = 'Connecting to LearnPulse OS…'; }, 4000);
+    const slow = setTimeout(() => { $('splashText').textContent = 'Waking up the server… this can take up to a minute on the free plan.'; }, 5000);
     try {
       await bootApp();
     } catch (e) {
@@ -347,9 +318,8 @@ function setView(name) {
   else if (name === 'habits') loadHabits();
   else if (name === 'focus') { renderTimer(); updateFocusStats(); }
   else if (name === 'analytics') loadAnalytics();
-  else if (name === 'scan') loadScans();
   else if (name === 'pulsebot') loadChat();
-  else if (name === 'settings') { fillSettings(); syncAppearanceUi(); }
+  else if (name === 'settings') fillSettings();
 }
 
 /* ======================= PLANS / CALENDAR DATA ======================= */
@@ -517,16 +487,9 @@ function shiftCalendar(dir) {
 }
 
 /* ======================= PREVIEW / REBALANCE ======================= */
-function syncBannerHeight() {
-  if (S.preview) {
-    const h = $('previewBanner').offsetHeight || 60;
-    document.body.style.setProperty('--banner-h', (h + 10) + 'px');
-  } else document.body.style.removeProperty('--banner-h');
-}
 function clearPreview(silent) {
   S.preview = null;
   document.body.classList.remove('previewing');
-  document.body.style.removeProperty('--banner-h');
   $('previewBanner').hidden = true;
   if (!silent && S.view === 'calendar') renderCalendar();
 }
@@ -550,7 +513,6 @@ async function startRebalance() {
   const dates = r.blocks.filter((b) => r.changed.indexOf(b.id) >= 0).map((b) => b.date).sort();
   if (dates.length && dates.every((d) => vis.indexOf(d) < 0)) S.anchor = parseYmd(dates[0]);
   renderCalendar();
-  syncBannerHeight();
   window.scrollTo(0, 0);
 }
 
@@ -1067,26 +1029,22 @@ function drawCharts(a) {
   if (typeof Chart === 'undefined') return;
   const cs = getComputedStyle(document.documentElement);
   const text = cs.getPropertyValue('--muted').trim() || '#64748b';
-  const strong = cs.getPropertyValue('--text').trim() || '#0f172a';
-  const bw = document.documentElement.getAttribute('data-theme') === 'bw';
-  const palette = bw ? ['#000000', '#555555', '#8c8c8c', '#bdbdbd', '#e0e0e0'] : ['#14b8a6', '#3b82f6', '#8b5cf6', '#64748b', '#cbd5e1'];
-  const barColor = bw ? '#000000' : '#14b8a6';
   const grid = cs.getPropertyValue('--border').trim() || '#e2e8f0';
   const surface = cs.getPropertyValue('--surface').trim() || '#fff';
   Chart.defaults.color = text;
-  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily || 'Inter, system-ui, sans-serif';
+  Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
   if (S.charts.alloc) S.charts.alloc.destroy();
   if (S.charts.subjects) S.charts.subjects.destroy();
   S.charts.alloc = new Chart($('chartAlloc'), {
     type: 'doughnut',
     data: {
       labels: a.allocation.labels,
-      datasets: [{ data: a.allocation.hours, backgroundColor: palette, borderColor: bw ? '#000000' : surface, borderWidth: 2 }],
+      datasets: [{ data: a.allocation.hours, backgroundColor: ['#14b8a6', '#3b82f6', '#8b5cf6', '#64748b', '#cbd5e1'], borderColor: surface, borderWidth: 2 }],
     },
     options: {
       responsive: true, maintainAspectRatio: false, cutout: '62%',
       plugins: {
-        legend: { position: 'bottom', labels: { color: strong, boxWidth: 12, padding: 12 } },
+        legend: { position: 'bottom', labels: { boxWidth: 12, padding: 12 } },
         tooltip: { callbacks: { label: (c) => ' ' + c.label + ': ' + c.parsed + ' h' } },
       },
     },
@@ -1095,7 +1053,7 @@ function drawCharts(a) {
     type: 'bar',
     data: {
       labels: a.subjects.map((s) => s.subject),
-      datasets: [{ data: a.subjects.map((s) => s.pct), backgroundColor: barColor, borderRadius: 6, maxBarThickness: 26 }],
+      datasets: [{ data: a.subjects.map((s) => s.pct), backgroundColor: '#14b8a6', borderRadius: 6, maxBarThickness: 26 }],
     },
     options: {
       indexAxis: 'y', responsive: true, maintainAspectRatio: false,
@@ -1121,123 +1079,19 @@ function fillSettings() {
   $('setWeeklyGoal').value = s.weekly_goal_hours;
   $('setDefense').value = s.defense_mode;
   $('setSession').value = s.default_session;
-  $('setVision').value = s.vision_model || '';
 }
 async function saveSettings() {
   const body = {
     study_start: $('setStart').value, study_end: $('setEnd').value,
     buffer_min: parseInt($('setBuffer').value, 10), max_daily_hours: parseFloat($('setMaxDaily').value),
     weekly_goal_hours: parseFloat($('setWeeklyGoal').value), defense_mode: $('setDefense').value,
-    default_session: parseInt($('setSession').value, 10), vision_model: $('setVision').value.trim(),
+    default_session: parseInt($('setSession').value, 10),
   };
   Object.keys(body).forEach((k) => { if (body[k] === '' || (typeof body[k] === 'number' && isNaN(body[k]))) delete body[k]; });
   const r = await api('/api/settings', { method: 'PUT', body });
   S.settings = r.settings;
   fillSettings();
   toast('Settings saved', 'ok');
-}
-
-/* ======================= AI QUESTION SCANNER ======================= */
-function loadImage(src) {
-  return new Promise((res, rej) => {
-    const img = new Image();
-    img.onload = () => res(img);
-    img.onerror = () => rej(new Error('Could not read that image. Try a JPG or PNG photo.'));
-    img.src = src;
-  });
-}
-async function compressTo(src, maxDim, quality) {
-  const img = await loadImage(src);
-  let w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
-  if (!w || !h) throw new Error('Could not read that image.');
-  const sc = Math.min(1, maxDim / Math.max(w, h));
-  w = Math.max(1, Math.round(w * sc)); h = Math.max(1, Math.round(h * sc));
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
-  ctx.drawImage(img, 0, 0, w, h);
-  return c.toDataURL('image/jpeg', quality);
-}
-async function handleScanFile(file) {
-  if (!file) return;
-  if (file.type && file.type.indexOf('image/') !== 0) throw new Error('Please choose an image file.');
-  const url = URL.createObjectURL(file);
-  try { S.scan.dataUrl = await compressTo(url, 1200, 0.82); }
-  finally { URL.revokeObjectURL(url); }
-  $('scanPreview').src = S.scan.dataUrl;
-  $('scanPreviewWrap').hidden = false;
-}
-function clearScanImage() {
-  S.scan.dataUrl = null;
-  $('scanPreview').removeAttribute('src');
-  $('scanPreviewWrap').hidden = true;
-  $('scanCamInput').value = ''; $('scanGalInput').value = '';
-}
-function showScanResult(txt) {
-  S.scan.result = txt;
-  $('scanResult').innerHTML = md(txt);
-  $('scanResultCard').hidden = false;
-  try { $('scanResultCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { /* ignore */ }
-}
-function renderScanHistory() {
-  const el = $('scanHistory');
-  const list = S.scan.list || [];
-  if (!list.length) { el.innerHTML = '<div class="sh-empty">No scans yet. Your last ' + MAX_SCANS + ' solutions appear here.</div>'; return; }
-  el.innerHTML = list.map((s) =>
-    '<button type="button" class="sh-item" data-id="' + esc(s.id) + '">' +
-    (s.thumb ? '<img class="sh-thumb" alt="" src="' + esc(s.thumb) + '">' : '<span class="sh-thumb"></span>') +
-    '<span class="sh-body"><span class="sh-title" style="display:block">' + esc(s.title) + '</span>' +
-    '<span class="sh-meta">' + esc(new Date(s.ts).toLocaleString()) + (s.subject ? ' · ' + esc(s.subject) : '') + '</span></span></button>').join('');
-}
-async function loadScans() {
-  renderScanHistory();
-  try {
-    const r = await api('/api/scans');
-    S.scan.list = r.scans || [];
-    renderScanHistory();
-  } catch (e) { if (!e.silent) toast(e.message, 'error'); }
-}
-async function solveScan() {
-  if (S.scanning) return;
-  if (!S.scan.dataUrl) { toast('Take a photo or upload an image first'); return; }
-  S.scanning = true;
-  const btn = $('scanBtn'), label = btn.textContent;
-  btn.textContent = 'Reading question…';
-  btn.classList.add('loading');
-  try {
-    let thumb = '';
-    try { thumb = await compressTo(S.scan.dataUrl, 96, 0.6); } catch (e) { /* ignore */ }
-    const r = await api('/api/ai/scan', {
-      method: 'POST', timeout: 120000,
-      body: { image: S.scan.dataUrl, thumb, mode: S.scan.mode, subject: $('scanSubject').value.trim(), note: $('scanNote').value.trim() },
-    });
-    S.scan.list = r.scans || [];
-    renderScanHistory();
-    showScanResult(r.result);
-  } catch (e) {
-    if (!e.silent) toast(e.message, 'error');
-  } finally {
-    S.scanning = false;
-    btn.textContent = label;
-    btn.classList.remove('loading');
-  }
-}
-function legacyCopy(text) {
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-    document.body.appendChild(ta); ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  } catch (e) { return false; }
-}
-function copyText(text) {
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    return navigator.clipboard.writeText(text).then(() => true).catch(() => legacyCopy(text));
-  }
-  return Promise.resolve(legacyCopy(text));
 }
 
 /* ======================= PULSEBOT ======================= */
@@ -1314,4 +1168,223 @@ function wire() {
       await bootApp();
       if (r.new_account) toast('Welcome to LearnPulse OS! Create your first plan with ✨ AI Plan.', 'ok');
     } catch (err) {
-      if (!err.silent) { S.user = null; S.token = null; showErr($('loginError'), err
+      if (!err.silent) { S.user = null; S.token = null; showErr($('loginError'), err.message); }
+    } finally { btn.classList.remove('loading'); }
+  });
+  $('loginPin').addEventListener('input', () => { $('loginPin').value = $('loginPin').value.replace(/\D/g, '').slice(0, 4); });
+  $('splashSwitch').addEventListener('click', () => resetToLogin());
+  $('logoutBtn').addEventListener('click', logout);
+  $('themeBtn').addEventListener('click', () => applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'));
+
+  /* ----- nav ----- */
+  $('nav').addEventListener('click', (e) => {
+    const b = e.target.closest('.nav-btn');
+    if (b) setView(b.dataset.view);
+  });
+
+  /* ----- modals ----- */
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-close]');
+    if (c) { const m = c.closest('.modal'); if (m) closeModal(m.id); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const open = document.querySelectorAll('.modal:not([hidden])');
+      if (open.length) closeModal(open[open.length - 1].id);
+    }
+  });
+  $('confirmOk').addEventListener('click', () => {
+    const r = confirmResolve; confirmResolve = null;
+    closeModal('confirmModal');
+    if (r) r(true);
+  });
+
+  /* ----- calendar toolbar ----- */
+  $('calPrev').addEventListener('click', () => shiftCalendar(-1));
+  $('calNext').addEventListener('click', () => shiftCalendar(1));
+  $('calToday').addEventListener('click', () => { S.anchor = new Date(); renderCalendar(); scrollToNow(); });
+  $('viewSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-days]');
+    if (!b) return;
+    S.days = +b.dataset.days;
+    renderCalendar(); scrollToNow();
+  });
+  $('planSelect').addEventListener('change', (e) => guard(() => switchPlan(e.target.value)));
+  $('newPlanBtn').addEventListener('click', openPlanModal);
+  $('emptyCreateBtn').addEventListener('click', openPlanModal);
+  $('addBlockBtn').addEventListener('click', openAddBlock);
+  $('rebalanceBtn').addEventListener('click', () => guard(startRebalance, $('rebalanceBtn')));
+  $('exportIcsBtn').addEventListener('click', exportIcs);
+  $('printBtn').addEventListener('click', printSchedule);
+  $('deletePlanBtn').addEventListener('click', () => guard(deletePlan));
+  $('applyPreviewBtn').addEventListener('click', () => guard(applyPreview, $('applyPreviewBtn')));
+  $('discardPreviewBtn').addEventListener('click', () => { clearPreview(); toast('Preview discarded'); });
+  $('calGrid').addEventListener('click', (e) => {
+    const b = e.target.closest('.blk');
+    if (!b || !b.dataset.id) return;
+    openInspector(b.dataset.id);
+  });
+
+  /* ----- inspector ----- */
+  $('inspDone').addEventListener('click', () => guard(async () => {
+    const b = curBlock(); if (!b || !S.plan) return;
+    const p = await api('/api/plans/' + S.plan.id + '/blocks/' + b.id + '/done', { method: 'POST', body: { done: !b.done, today: todayStr() } });
+    setPlanPayload(p);
+    setStreak(p.streak);
+    S.weeklyMinutes = p.weekly_minutes;
+    const nb = curBlock(); if (nb) fillInspector(nb);
+    renderCalendar();
+    toast(nb && nb.done ? 'Nice work! Logged ' + nb.duration + ' min 🔥' : 'Marked as not done', 'ok');
+  }, $('inspDone')));
+  $('inspLock').addEventListener('click', () => guard(async () => {
+    const b = curBlock(); if (!b) return;
+    await patchBlock({ locked: !b.locked }, b.locked ? 'Unlocked. AI may reschedule it.' : 'Locked. AI will not move it.');
+  }, $('inspLock')));
+  $('inspDefense').addEventListener('click', () => guard(async () => {
+    const b = curBlock(); if (!b) return;
+    await patchBlock({ defense: b.defense === 'busy' ? 'free' : 'busy' }, b.defense === 'busy' ? 'Time is now Free' : 'Time defended 🛡️');
+  }, $('inspDefense')));
+  $('inspForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    guard(async () => {
+      const title = $('inspTitle').value.trim();
+      if (!title) { toast('Title cannot be empty', 'error'); return; }
+      const dur = parseInt($('inspDuration').value, 10);
+      if (!(dur >= 5 && dur <= 480)) { toast('Duration must be 5–480 minutes', 'error'); return; }
+      if (!$('inspStart').value || !$('inspDate').value) { toast('Pick a date and start time', 'error'); return; }
+      await patchBlock({
+        title, subject: $('inspSubject').value.trim(), topic: $('inspTopic').value.trim(),
+        date: $('inspDate').value, start: $('inspStart').value, duration: dur, priority: $('inspPriority').value,
+      }, 'Saved');
+      closeModal('inspectorModal');
+    }, $('inspSave'));
+  });
+  $('inspDelete').addEventListener('click', () => guard(async () => {
+    const b = curBlock(); if (!b || !S.plan) return;
+    const ok = await confirmBox('Delete block?', '“' + b.title + '” will be removed from your calendar.', 'Delete');
+    if (!ok) return;
+    const p = await api('/api/plans/' + S.plan.id + '/blocks/' + b.id, { method: 'DELETE' });
+    setPlanPayload(p);
+    closeModal('inspectorModal');
+    renderCalendar();
+    toast('Block deleted', 'ok');
+  }));
+  $('inspNotes').addEventListener('click', () => { const b = curBlock(); if (b) openNotes(b, false); });
+  $('inspQuiz').addEventListener('click', () => { const b = curBlock(); if (b) openQuiz(b); });
+  $('inspAsk').addEventListener('click', () => {
+    const b = curBlock(); if (!b) return;
+    closeModal('inspectorModal');
+    setView('pulsebot');
+    const subj = b.subject ? ' (' + b.subject + ')' : '';
+    sendChat('Help me study "' + blockTopic(b) + '"' + subj + '. I have a ' + b.duration + ' minute session scheduled.');
+  });
+  $('notesRefresh').addEventListener('click', () => { if (S.notesBlock) openNotes(S.notesBlock, true); });
+  $('quizBody').addEventListener('click', (e) => {
+    const o = e.target.closest('.quiz-opt');
+    if (o) answerQuiz(+o.dataset.idx);
+  });
+
+  /* ----- add block ----- */
+  $('addBlockForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    guard(async () => {
+      const title = $('abTitle').value.trim();
+      if (!title) { toast('Enter a title', 'error'); return; }
+      if (!$('abDate').value || !$('abStart').value) { toast('Pick a date and start time', 'error'); return; }
+      const dur = parseInt($('abDuration').value, 10);
+      if (!(dur >= 5 && dur <= 480)) { toast('Duration must be 5–480 minutes', 'error'); return; }
+      const p = await api('/api/plans/' + S.plan.id + '/blocks', {
+        method: 'POST',
+        body: {
+          title, type: $('abType').value, subject: $('abSubject').value.trim(), priority: $('abPriority').value,
+          date: $('abDate').value, start: $('abStart').value, duration: dur, repeat_weeks: parseInt($('abRepeat').value, 10) || 0,
+        },
+      });
+      setPlanPayload(p);
+      S.anchor = parseYmd($('abDate').value);
+      closeModal('addBlockModal');
+      renderCalendar();
+      toast('Block added', 'ok');
+    }, $('abSave'));
+  });
+
+  /* ----- plan modal ----- */
+  $('addSubjectBtn').addEventListener('click', () => { if ($('subjectList').children.length < 10) addSubjectRow('', 'medium'); });
+  $('planForm').addEventListener('submit', (e) => { e.preventDefault(); generatePlan(); });
+  $('blankPlanBtn').addEventListener('click', () => guard(blankPlan, $('blankPlanBtn')));
+
+  /* ----- habits ----- */
+  $('addHabitBtn').addEventListener('click', () => openHabitModal(null));
+  $('habitList').addEventListener('click', (e) => {
+    const card = e.target.closest('.habit-card'); if (!card) return;
+    const h = S.habits.find((x) => x.id === card.dataset.id); if (!h) return;
+    if (e.target.closest('.hc-edit')) openHabitModal(h);
+    else if (e.target.closest('.hc-del')) {
+      guard(async () => {
+        const ok = await confirmBox('Delete habit?', '“' + h.name + '” and its upcoming calendar blocks will be removed.', 'Delete');
+        if (!ok) return;
+        const r = await api('/api/habits/' + h.id + '?today=' + todayStr(), { method: 'DELETE' });
+        S.habits = r.habits || [];
+        renderHabits();
+        await reloadActivePlan();
+        toast('Habit deleted', 'ok');
+      });
+    }
+  });
+  $('habitForm').addEventListener('submit', (e) => { e.preventDefault(); guard(saveHabit, $('habitSave')); });
+
+  /* ----- focus ----- */
+  $('focusChips').addEventListener('click', (e) => {
+    const c = e.target.closest('.chip'); if (!c) return;
+    if (T.running || T.remaining < T.total) { toast('Reset the timer to change its length'); return; }
+    setTimerMinutes(+c.dataset.min);
+  });
+  $('timerStart').addEventListener('click', startTimer);
+  $('timerPause').addEventListener('click', () => stopTimer(false));
+  $('timerReset').addEventListener('click', () => stopTimer(true));
+  $('timerFinish').addEventListener('click', () => { stopTimer(false); finishTimer(); });
+
+  /* ----- settings ----- */
+  $('settingsForm').addEventListener('submit', (e) => { e.preventDefault(); guard(saveSettings, $('saveSettingsBtn')); });
+
+  /* ----- chat ----- */
+  $('chatForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const t = $('chatInput').value;
+    $('chatInput').value = ''; $('chatInput').style.height = 'auto';
+    sendChat(t);
+  });
+  $('chatInput').addEventListener('input', () => {
+    const el = $('chatInput'); el.style.height = 'auto'; el.style.height = Math.min(120, el.scrollHeight) + 'px';
+  });
+  $('chatInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && window.innerWidth >= 900) { e.preventDefault(); $('chatForm').requestSubmit(); }
+  });
+  $('chatChips').addEventListener('click', (e) => {
+    const c = e.target.closest('.chip'); if (c) sendChat(c.dataset.prompt);
+  });
+  $('chatClear').addEventListener('click', () => guard(async () => {
+    const ok = await confirmBox('Clear chat?', 'Your saved PulseBot conversation will be deleted.', 'Clear');
+    if (!ok) return;
+    await api('/api/chat', { method: 'DELETE' });
+    renderChat([]);
+  }));
+
+  /* ----- housekeeping ----- */
+  let rt = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => { if (!$('appShell').hidden && S.view === 'calendar') renderCalendar(); }, 200);
+  });
+  setInterval(() => { if (!$('appShell').hidden && S.view === 'calendar') updateNowLine(); }, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !$('appShell').hidden && S.view === 'calendar') updateNowLine();
+  });
+}
+
+/* ======================= START ======================= */
+wire();
+renderTimer();
+init();
+
+})();
